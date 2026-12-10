@@ -18,7 +18,7 @@ def client(tmp_path, monkeypatch):
 
 def test_migrate_creates_tables_and_is_idempotent(tmp_path):
     conn = db.connect(str(tmp_path / "m.sqlite"))
-    assert db.migrate(conn) == ["001_initial.sql"]
+    assert db.migrate(conn) == ["001_initial.sql", "002_match_key.sql"]
     assert db.migrate(conn) == []
     names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert EXPECTED <= names
