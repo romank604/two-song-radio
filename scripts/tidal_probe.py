@@ -4,9 +4,10 @@ Reads TIDAL_CLIENT_ID and TIDAL_CLIENT_SECRET from the environment (never prints
 Findings 2026-12-10 (app-only token, scope ''):
   works: token (expires 4 h), GET /tracks?filter[isrc]=..., GET /tracks/{id},
          GET /tracks/{id}/relationships/similarTracks (20 results)
+  works: GET /playlists/{id} + /relationships/items (public, 20/page, cursor paging; all items have ISRC)
   fails: GET /searchResults/{query} -> 400 INVALID_RESOURCE_ID for every query tried
          (guess: text search now needs a user token with search.read)
-Usage: python scripts/tidal_probe.py ["search text"] [--isrc ISRC]
+Usage: python scripts/tidal_probe.py ["search text"] [--isrc ISRC] [--playlist URL_OR_ID]
 """
 import base64, json, os, sys, urllib.parse, urllib.request
 
@@ -61,7 +62,21 @@ def show_tracks(doc):
 if __name__ == "__main__":
     args = sys.argv[1:]
     tok = token()
-    if "--isrc" in args:
+    if "--playlist" in args:
+        pid = args[args.index("--playlist") + 1].rstrip("/").split("/")[-1]
+        meta = get(tok, f"/playlists/{pid}", countryCode="US")
+        a = meta["data"]["attributes"]
+        print("playlist:", a.get("name"), "items:", a.get("numberOfItems"), "access:", a.get("accessType"))
+        path, params, total, with_isrc = f"/playlists/{pid}/relationships/items", {"countryCode": "US", "include": "items"}, 0, 0
+        while path:
+            doc = get(tok, path, **params)
+            tr = show_tracks(doc)
+            total += len(tr); with_isrc += sum(1 for t in tr if t["attributes"].get("isrc"))
+            nxt = (doc.get("links") or {}).get("next")
+            path, params = (urllib.parse.unquote(nxt.split("?")[0]).replace("/v2", "", 1),
+                            dict(urllib.parse.parse_qsl(nxt.split("?", 1)[1]))) if nxt else (None, None)
+        print(f"total tracks read: {total}, with ISRC: {with_isrc}")
+    elif "--isrc" in args:
         isrc = args[args.index("--isrc") + 1]
         doc = get(tok, "/tracks", **{"countryCode": "US", "filter[isrc]": isrc, "include": "artists"})
         if doc:
