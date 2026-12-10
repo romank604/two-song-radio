@@ -10,8 +10,28 @@ The build plan and progress log live in the Claude project file `PLAN.md` (not i
 
 ## Layout
 
-- `app/`: server code (FastAPI + SQLite, proposed)
+- `app/`: server code (FastAPI + SQLite)
+  - `app/migrations/`: numbered SQL files, applied once each at startup
 - `tests/`: tests
+- `scripts/tidal_probe.py`: Tidal API probe (Chunk 2)
+- `Dockerfile`, `fly.toml`: portable capsule and Fly.io config
+
+## Run locally
+
+```
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest -q
+.venv/bin/uvicorn app.main:app --reload     # then open http://localhost:8000/health
+```
+
+## Capsule (backup and move)
+
+Three parts: the Docker image (code + dependencies), the SQLite file in `/data` (all data), and the secrets as env vars (never in the image).
+
+```
+docker build -t two-song-radio .
+docker run -p 8080:8080 -v $PWD/data:/data -e TIDAL_CLIENT_ID=... -e TIDAL_CLIENT_SECRET=... two-song-radio
+```
 
 ## Secrets
 
