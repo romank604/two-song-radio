@@ -1,6 +1,6 @@
 """Minimal Tidal API client (app-only token, client credentials).
 
-Only what the importer needs: read a public playlist with its tracks, artists and albums.
+Read a public playlist with its tracks, artists and albums; text-search tracks; fetch one track.
 Reads TIDAL_CLIENT_ID and TIDAL_CLIENT_SECRET from the environment (never logs them).
 The HTTP call is injectable (`fetch`) so tests run without network.
 """
@@ -132,6 +132,31 @@ class TidalClient:
                 pl.tracks.append(_track(t, inc))
             next_path = (doc.get("links") or {}).get("next")
         return pl
+
+    def search_tracks(self, query: str, limit: int = 10) -> list[Track]:
+        """Text search, best match first. Works with the app-only token.
+
+        Note: the query goes in filter[query]. The older form /searchResults/{query} returns
+        400 INVALID_RESOURCE_ID (that is what failed in Chunk 2).
+        """
+        query = (query or "").strip()
+        if not query:
+            return []
+        doc = self.get("/searchResults", **{"filter[query]": query,
+                                            "include": "tracks,tracks.artists,tracks.albums"})
+        inc = {(x["type"], x["id"]): x for x in doc.get("included") or []}
+        out = []
+        for res in doc.get("data") or []:
+            for ref in ((res.get("relationships") or {}).get("tracks") or {}).get("data") or []:
+                t = inc.get(("tracks", ref["id"]))
+                if t:
+                    out.append(_track(t, inc))
+        return out[:limit]
+
+    def track(self, track_id: str) -> Track:
+        doc = self.get(f"/tracks/{track_id}", include="artists,albums")
+        inc = {(x["type"], x["id"]): x for x in doc.get("included") or []}
+        return _track(doc["data"], inc)
 
 
 def _track(t: dict, inc: dict) -> Track:

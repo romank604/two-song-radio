@@ -24,8 +24,9 @@ class ImportReport:
     reimport: bool
 
 
-def _recording(conn: sqlite3.Connection, t: Track, counts: dict) -> tuple[int, int]:
-    """Return (recording_id, work_id), creating either if needed."""
+def upsert_recording(conn: sqlite3.Connection, t: Track, counts: dict | None = None) -> tuple[int, int]:
+    """Return (recording_id, work_id), creating either if needed. Used by the importer and song search."""
+    counts = counts if counts is not None else {"works": 0, "recordings": 0}
     row = conn.execute("SELECT id, work_id FROM recordings WHERE source=? AND source_track_id=?",
                        (SOURCE, t.source_track_id)).fetchone()
     key = match_key(t.artist, t.title)
@@ -59,7 +60,7 @@ def store_playlist(conn: sqlite3.Connection, pl: Playlist) -> ImportReport:
             pid = conn.execute("INSERT INTO playlists(source, source_id, title, owner, size) VALUES (?,?,?,?,?)",
                                (SOURCE, pl.source_id, pl.title, pl.owner, len(pl.tracks))).lastrowid
         for pos, t in enumerate(pl.tracks):
-            rid, wid = _recording(conn, t, counts)
+            rid, wid = upsert_recording(conn, t, counts)
             conn.execute("INSERT INTO playlist_items(playlist_id, position, work_id, recording_id) VALUES (?,?,?,?)",
                          (pid, pos, wid, rid))
     return ImportReport(pid, pl.title, len(pl.tracks), sum(1 for t in pl.tracks if t.isrc),

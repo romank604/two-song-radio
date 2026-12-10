@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two song radio</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  label { display: block; font-weight: 600; margin-top: 1.5rem; }
+  .box { position: relative; }
+  input[type=text] { width: 100%; box-sizing: border-box; font-size: 1.1rem; padding: .6rem; }
+  ul.results { list-style: none; margin: 0; padding: 0; border: 1px solid #ccc; border-top: 0;
+               position: absolute; left: 0; right: 0; background: #fff; z-index: 2; }
+  ul.results li { padding: .5rem .6rem; cursor: pointer; }
+  ul.results li.active, ul.results li:hover { background: #eef; }
+  .meta { color: #666; font-size: .85rem; }
+  .picked { margin-top: .4rem; color: #064; }
+  .status { color: #666; font-size: .9rem; min-height: 1.2em; }
+  button { margin-top: 2rem; font-size: 1.1rem; padding: .6rem 1.4rem; }
+</style>
+<h1>Two song radio</h1>
+<p>Pick two songs. We find what they share and build lists around it.</p>
+<form id="pair" action="/pair" method="get">
+  <div class="song" data-slot="a">
+    <label for="qa">First song</label>
+    <div class="box"><input id="qa" type="text" placeholder="Artist and title" autocomplete="off">
+      <ul class="results" hidden></ul></div>
+    <div class="picked"></div><div class="status"></div>
+    <input type="hidden" name="a">
+  </div>
+  <div class="song" data-slot="b">
+    <label for="qb">Second song</label>
+    <div class="box"><input id="qb" type="text" placeholder="Artist and title" autocomplete="off">
+      <ul class="results" hidden></ul></div>
+    <div class="picked"></div><div class="status"></div>
+    <input type="hidden" name="b">
+  </div>
+  <button type="submit" disabled>Submit</button>
+</form>
+<script>
+const form = document.getElementById('pair');
+const submit = form.querySelector('button');
+const fmt = s => s == null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+function refresh() { submit.disabled = !(form.a.value && form.b.value); }
+
+document.querySelectorAll('.song').forEach(el => {
+  const input = el.querySelector('input[type=text]'), list = el.querySelector('ul');
+  const picked = el.querySelector('.picked'), status = el.querySelector('.status');
+  const hidden = el.querySelector('input[type=hidden]');
+  let timer, seq = 0, items = [], active = -1;
+
+  function show() {
+    list.innerHTML = '';
+    items.forEach((t, i) => {
+      const li = document.createElement('li');
+      li.className = i === active ? 'active' : '';
+      li.innerHTML = '<div></div><div class="meta"></div>';
+      li.firstChild.textContent = `${t.artist} - ${t.title}`;
+      li.lastChild.textContent = [t.album, fmt(t.duration_s)].filter(Boolean).join(' · ');
+      li.addEventListener('mousedown', e => { e.preventDefault(); choose(t); });
+      list.appendChild(li);
+    });
+    list.hidden = items.length === 0;
+  }
+
+  async function choose(t) {
+    list.hidden = true; items = [];
+    status.textContent = 'Saving…';
+    const r = await fetch('/api/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({ track_id: t.source_track_id }) });
+    if (!r.ok) { status.textContent = 'Could not save that song, try again.'; return; }
+    const w = await r.json();
+    hidden.value = w.work_id;
+    input.value = `${w.artist} - ${w.title}`;
+    picked.textContent = `✓ ${w.artist} - ${w.title}` + (w.album ? ` (${w.album})` : '');
+    status.textContent = '';
+    refresh();
+  }
+
+  input.addEventListener('input', () => {
+    hidden.value = ''; picked.textContent = ''; refresh();
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 2) { items = []; show(); return; }
+    timer = setTimeout(async () => {
+      const mine = ++seq;
+      status.textContent = 'Searching…';
+      const r = await fetch('/api/search?q=' + encodeURIComponent(q));
+      if (mine !== seq) return;  // a newer keystroke already started another search
+      status.textContent = r.ok ? '' : 'Search failed, try again.';
+      items = r.ok ? (await r.json()).results : [];
+      if (r.ok && !items.length) status.textContent = 'No matches.';
+      active = items.length ? 0 : -1; show();
+    }, 300);
+  });
+
+  input.addEventListener('keydown', e => {
+    if (list.hidden) return;
+    if (e.key === 'ArrowDown') { active = Math.min(active + 1, items.length - 1); show(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { active = Math.max(active - 1, 0); show(); e.preventDefault(); }
+    else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(items[active]); }
+    else if (e.key === 'Escape') { list.hidden = true; }
+  });
+  input.addEventListener('blur', () => { list.hidden = true; });
+});
+</script>
+</html>
