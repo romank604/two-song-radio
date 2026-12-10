@@ -1,12 +1,13 @@
 """Store a fetched playlist in SQLite. Re-importing the same playlist replaces its items, never duplicates.
 
-Work matching here is deliberately simple: a recording with an ISRC we already know joins that work;
-anything else gets a new work. Chunk 5 adds the artist + title + duration fallback and merging.
+Each new recording joins an existing work when app.works.find_work says it is the same song
+(same ISRC, or same artist + cleaned title within 3 seconds); otherwise it gets a new work.
 """
 import sqlite3
 from dataclasses import dataclass
 
 from app.tidal import Playlist, Track
+from app.works import find_work, match_key
 
 SOURCE = "tidal"
 
@@ -27,21 +28,19 @@ def _recording(conn: sqlite3.Connection, t: Track, counts: dict) -> tuple[int, i
     """Return (recording_id, work_id), creating either if needed."""
     row = conn.execute("SELECT id, work_id FROM recordings WHERE source=? AND source_track_id=?",
                        (SOURCE, t.source_track_id)).fetchone()
+    key = match_key(t.artist, t.title)
     if row:
-        conn.execute("UPDATE recordings SET isrc=?, artist=?, title=?, album=?, duration_s=? WHERE id=?",
-                     (t.isrc, t.artist, t.title, t.album, t.duration_s, row["id"]))
+        conn.execute("UPDATE recordings SET isrc=?, artist=?, title=?, album=?, duration_s=?, match_key=? WHERE id=?",
+                     (t.isrc, t.artist, t.title, t.album, t.duration_s, key, row["id"]))
         return row["id"], row["work_id"]
-    work_id = None
-    if t.isrc:
-        hit = conn.execute("SELECT work_id FROM recordings WHERE isrc=? LIMIT 1", (t.isrc,)).fetchone()
-        work_id = hit["work_id"] if hit else None
+    work_id = find_work(conn, t.isrc, key, t.duration_s)
     if work_id is None:
         work_id = conn.execute("INSERT INTO works DEFAULT VALUES").lastrowid
         counts["works"] += 1
     rid = conn.execute(
-        "INSERT INTO recordings(work_id, isrc, artist, title, album, duration_s, source, source_track_id)"
-        " VALUES (?,?,?,?,?,?,?,?)",
-        (work_id, t.isrc, t.artist, t.title, t.album, t.duration_s, SOURCE, t.source_track_id)).lastrowid
+        "INSERT INTO recordings(work_id, isrc, artist, title, album, duration_s, source, source_track_id, match_key)"
+        " VALUES (?,?,?,?,?,?,?,?,?)",
+        (work_id, t.isrc, t.artist, t.title, t.album, t.duration_s, SOURCE, t.source_track_id, key)).lastrowid
     counts["recordings"] += 1
     return rid, work_id
 
