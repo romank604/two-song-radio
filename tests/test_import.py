@@ -59,7 +59,7 @@ def conn(tmp_path):
 
 @pytest.fixture
 def client():
-    return TidalClient("id", "secret", fetch=FakeTidal())
+    return TidalClient("id", "secret", fetch=FakeTidal(), min_interval_s=0)
 
 
 def count(conn, table):
@@ -111,6 +111,6 @@ def test_same_isrc_other_tidal_id_joins_existing_work(conn, client):
 
 def test_token_is_reused(conn):
     fake = FakeTidal()
-    c = TidalClient("id", "secret", fetch=fake)
+    c = TidalClient("id", "secret", fetch=fake, min_interval_s=0)
     import_playlist(conn, PID, c)
     assert sum("oauth2/token" in u for u in fake.calls) == 1
