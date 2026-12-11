@@ -32,9 +32,17 @@ def dedupe(tracks: list[Track]) -> list[Track]:
     return out
 
 
+_CACHE: dict[str, list[dict]] = {}  # query -> results; saves Tidal calls on repeats (kept small)
+_CACHE_MAX = 500
+
+
 def search(client, query: str, limit: int = 8) -> list[dict]:
-    tracks = dedupe(client.search_tracks(query, limit=20))[:limit]
-    return [asdict(t) for t in tracks]
+    key = " ".join(query.lower().split())
+    if key not in _CACHE:
+        if len(_CACHE) >= _CACHE_MAX:
+            _CACHE.pop(next(iter(_CACHE)))  # drop the oldest
+        _CACHE[key] = [asdict(t) for t in dedupe(client.search_tracks(query, limit=20))]
+    return _CACHE[key][:limit]
 
 
 def resolve(conn: sqlite3.Connection, client, track_id: str) -> dict:

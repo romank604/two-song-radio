@@ -41,7 +41,7 @@ class FakeFetch:
 
 @pytest.fixture
 def tidal():
-    return TidalClient("id", "secret", fetch=FakeFetch())
+    return TidalClient("id", "secret", fetch=FakeFetch(), min_interval_s=0)
 
 
 @pytest.fixture
@@ -93,7 +93,7 @@ def web(tmp_path, monkeypatch, tidal):
 
 
 def test_api_flow(web):
-    assert web.get("/api/search?q=r").json() == {"results": []}  # too short, no Tidal call
+    assert web.get("/api/search?q=ra").json() == {"results": []}  # too short, no Tidal call
     res = web.get("/api/search?q=radiohead karma police").json()["results"]
     assert res[0]["source_track_id"] == "58990516"
     w = web.post("/api/resolve", json={"track_id": "58990516"}).json()
@@ -113,3 +113,25 @@ def test_pair_unknown_work_404(web):
 def test_index_has_two_inputs(web):
     page = web.get("/").text
     assert 'id="qa"' in page and 'id="qb"' in page
+
+
+def test_calls_are_spaced_out(monkeypatch):
+    import app.tidal as tm
+    clock = {"t": 100.0}
+    sleeps = []
+    monkeypatch.setattr(tm.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(tm.time, "sleep", lambda s: (sleeps.append(s), clock.__setitem__("t", clock["t"] + s)))
+    c = TidalClient("id", "secret", fetch=FakeFetch(), min_interval_s=1.5)
+    c.track("58990516")  # token call + track call
+    c.track("58990516")
+    assert len(sleeps) == 2 and all(abs(s - 1.5) < 1e-9 for s in sleeps)
+
+
+def test_search_cache_avoids_repeat_calls(tidal):
+    songs._CACHE.clear()
+    calls = []
+    real = tidal.search_tracks
+    tidal.search_tracks = lambda q, limit=20: (calls.append(q), real(q, limit))[1]
+    songs.search(tidal, "radiohead karma police")
+    songs.search(tidal, "  Radiohead  KARMA police ")
+    assert len(calls) == 1

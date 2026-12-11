@@ -8,6 +8,7 @@ import base64
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -74,13 +75,30 @@ def _http_fetch(url: str, headers: dict, data: bytes | None = None) -> dict:
 
 
 class TidalClient:
-    def __init__(self, client_id=None, client_secret=None, country="US", fetch=_http_fetch):
+    def __init__(self, client_id=None, client_secret=None, country="US", fetch=_http_fetch, min_interval_s=None):
         self.client_id = client_id or os.environ.get("TIDAL_CLIENT_ID")
         self.client_secret = client_secret or os.environ.get("TIDAL_CLIENT_SECRET")
         self.country = country
         self.fetch = fetch
         self._token = None
         self._token_expires = 0.0
+        # Ramon (2026-12-11): Tidal calls must be slow. Tidal answered 429 after ~20 quick calls.
+        # Every call (token included) waits until min_interval_s has passed since the previous one.
+        if min_interval_s is None:
+            min_interval_s = float(os.environ.get("TIDAL_MIN_INTERVAL_S", "1.5"))
+        self.min_interval_s = min_interval_s
+        self._last_call = 0.0
+        self._pace_lock = threading.Lock()
+
+    def _call(self, url, headers, data):
+        with self._pace_lock:  # one call at a time, spaced out
+            wait = self._last_call + self.min_interval_s - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            try:
+                return self.fetch(url, headers, data)
+            finally:
+                self._last_call = time.monotonic()
 
     def token(self) -> str:
         if self._token and time.time() < self._token_expires - 60:
@@ -88,7 +106,7 @@ class TidalClient:
         if not (self.client_id and self.client_secret):
             raise RuntimeError("TIDAL_CLIENT_ID and TIDAL_CLIENT_SECRET must be set")
         basic = base64.b64encode(f"{self.client_id}:{self.client_secret}".encode()).decode()
-        d = self.fetch(AUTH_URL, {"Authorization": f"Basic {basic}",
+        d = self._call(AUTH_URL, {"Authorization": f"Basic {basic}",
                                   "Content-Type": "application/x-www-form-urlencoded"},
                        b"grant_type=client_credentials")
         self._token = d["access_token"]
@@ -104,7 +122,8 @@ class TidalClient:
             path = path[3:]
         params.setdefault("countryCode", self.country)
         url = f"{API_BASE}{path}?" + urllib.parse.urlencode(params)
-        return self.fetch(url, {"Authorization": f"Bearer {self.token()}",
+        token = self.token()
+        return self._call(url, {"Authorization": f"Bearer {token}",
                                 "Accept": "application/vnd.api+json"}, None)
 
     def playlist(self, link_or_id: str) -> Playlist:

@@ -80,7 +80,7 @@ document.querySelectorAll('.song').forEach(el => {
     hidden.value = ''; picked.textContent = ''; refresh();
     clearTimeout(timer);
     const q = input.value.trim();
-    if (q.length < 2) { items = []; show(); return; }
+    if (q.length < 3) { items = []; show(); return; }
     timer = setTimeout(async () => {
       const mine = ++seq;
       status.textContent = 'Searching…';
@@ -90,7 +90,7 @@ document.querySelectorAll('.song').forEach(el => {
       items = r.ok ? (await r.json()).results : [];
       if (r.ok && !items.length) status.textContent = 'No matches.';
       active = items.length ? 0 : -1; show();
-    }, 300);
+    }, 900);  // search only after a pause in typing: Tidal calls must be few and slow
   });
 
   input.addEventListener('keydown', e => {

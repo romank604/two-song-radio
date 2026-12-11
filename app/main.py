@@ -57,7 +57,7 @@ def index():
 
 @app.get("/api/search")
 def api_search(q: str = Query("", max_length=200), tidal=Depends(get_tidal)):
-    if len(q.strip()) < 2:
+    if len(q.strip()) < 3:
         return {"results": []}
     try:
         return {"results": songs.search(tidal, q)}
